@@ -28,9 +28,9 @@
 <div id="board">
   <header class="cg-header">
     <a class="cg-icon-btn" href="index.html" aria-label="返回">‹</a>
-    <span class="cg-icon-btn" id="theme-toggle" role="button" aria-label="主题"></span>
-    <span class="cg-icon-btn" id="orient-toggle" role="button" aria-label="横竖屏">⟳</span>
-    <span class="cg-icon-btn" id="sound-toggle" role="button" aria-label="声音"></span>
+    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
     <h1 class="cg-title">升级 · 拖拉机</h1>
     <div class="cg-stats">
       <div class="cg-stat"><span class="cg-stat-lbl">主牌</span><span class="cg-stat-val" id="chipTrump">—</span></div>
@@ -38,6 +38,12 @@
     </div>
   </header>
   <div class="cg-info" id="infoLine"></div>
+  <div class="cg-phase" id="phaseLine" aria-label="游戏阶段">
+    <span data-phase="deal">发牌</span><span data-phase="declare">亮主</span>
+    <span data-phase="bury">埋底</span><span data-phase="play">出牌</span>
+  </div>
+  <div class="cg-coach" id="coachLine" role="status" aria-live="polite"></div>
+  <div class="cg-event" id="eventLine" aria-live="polite"></div>
 
   <div class="cg-table">
     <div class="cg-center" id="center-hint"></div>
@@ -96,6 +102,7 @@ const Sound = {
     const btn = document.getElementById('sound-toggle');
     if (btn) {
       btn.textContent = this.muted ? '🔇' : '🔊';
+      btn.setAttribute('aria-label', '切换声音，当前'+(this.muted?'已静音':'已开启'));
     }
   },
   dealSequence() {
@@ -474,7 +481,9 @@ function trickWinner(){
 /* ===== 排序 / 渲染 ===== */
 function suitOrder(c){ if(isTrump(c)) return 0; return {S:1,H:2,C:3,D:4}[c.suit]; }
 function sortHand(h){ h.sort((a,b)=> suitOrder(a)-suitOrder(b) || tval(b)-tval(a) || a.suit.localeCompare(b.suit)); }
-function cardEl(c,cls){ const d=document.createElement('div');
+function cardEl(c,cls){ const d=document.createElement('button'); d.type='button';
+  if(cls){ d.tabIndex=-1; d.setAttribute('aria-hidden','true'); }
+  d.setAttribute('aria-label', c.joker ? (c.joker==='B'?'大王':'小王') : `${rankText(c)}${SUIT_SYM[c.suit]}`);
   d.className='card '+(cls||'')+((c.joker||RED.has(c.suit))?' red':'')+(isTrump(c)?' tr':'')+(pts(c)?' pt':'');
   if(c.joker) d.innerHTML=`<div class="r">${c.joker==='B'?'大':'小'}</div><div class="s">王</div>`;
   else d.innerHTML=`<div class="r">${rankText(c)}</div><div class="s">${SUIT_SYM[c.suit]}</div>`;
@@ -509,12 +518,38 @@ function renderSeat(i, leader){ const seat=document.getElementById('seat'+i), p=
     }
   } }
 function renderHand(){ const h=document.getElementById('hand'); h.innerHTML='';
-  players[0].hand.forEach(c=>{ const el=cardEl(c); if(selected.has(c.id)) el.classList.add('sel');
+  players[0].hand.forEach(c=>{ const el=cardEl(c); const isSelected=selected.has(c.id);
+    if(isSelected) el.classList.add('sel'); el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
     el.onclick=()=>toggleCard(c.id); h.appendChild(el); }); }
 function renderAll(){
   const leader = (phase==='play' && trick.length) ? trickWinner() : null;
   [0,1,2,3].forEach(i=>renderSeat(i,leader));
-  renderHand(); renderStatus(); renderCenter(); renderSuitPalette(); }
+  renderHand(); renderStatus(); renderCenter(); renderSuitPalette(); renderGuidance(); renderPhase(); }
+function renderPhase(){
+  const line=document.getElementById('phaseLine'); if(!line) return;
+  const order=['deal','declare','bury','play'];
+  const current=phase==='deal' && dealIdx>=100 ? 'declare' : phase;
+  line.querySelectorAll('[data-phase]').forEach((el,i)=>{
+    const at=order.indexOf(el.dataset.phase), now=order.indexOf(current);
+    el.classList.toggle('active', el.dataset.phase===current);
+    el.classList.toggle('done', at<now);
+  });
+}
+function renderGuidance(){
+  const coach=document.getElementById('coachLine'); if(!coach) return;
+  coach.classList.remove('warn');
+  if(gameOver){ coach.textContent='本局结束，查看结果后可以开始下一局'; return; }
+  if(phase==='deal'){
+    const remaining=dealIdx>=100 && declareDeadline ? Math.max(0, Math.ceil((declareDeadline-Date.now())/1000)) : 0;
+    coach.textContent=dealIdx<100 ? '发牌中：看到可亮的花色时，可以直接点亮主' : `请确认主牌，或等待反主窗口结束${remaining ? `（${remaining} 秒）` : ''}`;
+  } else if(phase==='bury'){
+    coach.textContent=declarerSeat===0 ? `选 8 张牌埋底（已选 ${selected.size}/8）` : '庄家正在埋底…';
+  } else if(trickOrder[turnPos]===0){
+    coach.textContent=trick.length ? '请选择合法跟牌，或按「提示」' : '请选择一手牌领出，或按「提示」';
+  } else {
+    coach.textContent='等待电脑出牌…';
+  }
+}
 function renderStatus(){ const def=1-declarerTeam;
   const tName = trumpSuit ? (trumpSuit==='NT'?'无主':SUIT_NAME[trumpSuit]) : '—';  // 发牌中的状态已在 infoLine 单独说明, 表头小格只需简洁占位
   document.getElementById('chipTrump').textContent = tName;
@@ -566,7 +601,14 @@ function baseControls(){ setControls(
   `<button id="bSort" class="ghost">理牌</button><button id="bHelp" class="ghost">规则</button>`);
   bPlay.onclick=onPlay; bHint.onclick=onHint;
   bSort.onclick=()=>{ sortHand(players[0].hand); renderHand(); };
-  bHelp.onclick=()=>window.open('help.html#shengji','_blank'); }
+  bHelp.onclick=openContextHelp; }
+function openContextHelp(){
+  let title='升级怎么玩？', body='亮主决定本局主牌。庄家拿底牌后选 8 张埋回去，出牌时必须尽量跟花色和牌型。';
+  if(phase==='deal') body='看到手牌上方亮起的花色，就可以点它亮主或反主。发牌结束后可等待反主，也可以直接开始。';
+  else if(phase==='bury') body='优先埋低张、非主牌和非分牌，尽量保留对子、拖拉机和主牌。选满 8 张后按「埋底」。';
+  else if(trick.length) body='跟牌时先满足花色和张数；有对子或拖拉机时要尽量保持对应结构。缺门后才能用主牌将吃。';
+  showOverlay(title, body+'<br><br><a href="help.html#shengji" target="_blank" rel="noopener">查看完整规则</a>', ()=>{}, '返回牌局');
+}
 
 /* ===== 发牌 / 亮主·反主 / 扣底 ===== */
 // 亮主强度: 级牌单张=1, 级牌对子=2(可反主), 小王对=3, 大王对=4(无主)。只能被更高强度压过。
@@ -577,6 +619,13 @@ function declareLeft(){ return Math.max(0, Math.ceil((declareDeadline-Date.now()
 function stopDeclareTick(){ if(declareTick){ clearInterval(declareTick); declareTick=null; } }
 
 function newGame(){ teamLevels=[2,2]; declarerTeam=0; declarerSeat=0; gameOver=false; firstDeal=true; startDeal(); }
+function showQuickStart(){
+  if(localStorage.getItem('shengji_quickstart_seen')==='true') return false;
+  showOverlay('第一次玩升级？',
+    '亮主决定本局的主牌。轮到你坐庄时，先选 8 张牌埋底。<br>出牌时必须尽量跟花色和牌型；不确定时按「提示」。',
+    ()=>{ localStorage.setItem('shengji_quickstart_seen','true'); dealStep(); }, '知道了，开始');
+  return true;
+}
 function startDeal(){
   if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
   stopDeclareTick(); declareDeadline=0;
@@ -589,7 +638,7 @@ function startDeal(){
   dealIdx=0; phase='deal';
   log(`新一局：打 ${rankText({rank:level})}　发牌中…摸到级牌(${rankText({rank:level})})可亮主`);
   renderAll();
-  dealStep();
+  if(!showQuickStart()) dealStep();
 }
 function dealStep(){
   if(dealIdx<100){
@@ -711,12 +760,34 @@ function updateDeclareControls(){
   const sig=(declaration?declaration.seat+declaration.suit+declaration.strength:'-')+'|'+dealDone;
   if(sig===declareSig) return; declareSig=sig;
   // 发完牌后给一个"我看好了, 不用等"的按钮, 想清楚随时可以提前结束等待; 花色选择本身已改到常驻调色板
-  setControls(dealDone ? `<button id="bConfirmTrump">看好了，开始出牌</button>` : '');
+  setControls(dealDone ? `<button id="bConfirmTrump" class="ghost">看好了，开始出牌</button>` : `<button id="bSkipDeal" class="ghost">跳过发牌</button>`);
   const cb=document.getElementById('bConfirmTrump'); if(cb) cb.onclick=confirmDeclareNow;
+  const sb=document.getElementById('bSkipDeal'); if(sb) sb.onclick=skipDeal;
+}
+function skipDeal(){
+  if(phase!=='deal' || dealIdx>=100) return;
+  if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
+  while(dealIdx<100){ players[dealIdx%4].hand.push(dealPile[dealIdx]); dealIdx++; }
+  players.forEach(p=>sortHand(p.hand));
+  kitty=dealPile.slice(100); aiMaybeDeclare(); renderDeal();
+  log(`已跳过发牌，可亮主/反主（约 ${(DECLARE_WINDOW_MS/1000).toFixed(1)} 秒）`);
+  beginDeclareWindow();
+}
+function beginDeclareWindow(){
+  if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
+  declareDeadline=Date.now()+DECLARE_WINDOW_MS;
+  stopDeclareTick();
+  declareTick=setInterval(()=>{
+    if(phase!=='deal'){ stopDeclareTick(); return; }
+    renderStatus(); renderCenter(); renderGuidance();
+  }, 250);
+  dealTimer=setTimeout(finishDeclare, DECLARE_WINDOW_MS);
+  renderGuidance();
 }
 function confirmDeclareNow(){
   if(phase!=='deal') return;
   if(dealTimer){ clearTimeout(dealTimer); dealTimer=null; }
+  stopDeclareTick();
   finishDeclare();
 }
 function finishDeclare(){
@@ -741,7 +812,7 @@ function beginBury(){
   setControls(`<button id="bBury">埋底 0/8</button><button id="bSort" class="ghost">理牌</button>`+
     `<button id="bHelp" class="ghost">规则</button>`);
   bBury.onclick=confirmBury; bSort.onclick=()=>{ sortHand(players[0].hand); renderHand(); };
-  bHelp.onclick=()=>window.open('help.html#shengji','_blank');
+  bHelp.onclick=openContextHelp;
   renderAll(); updateBuryLabel();
   log('你拿到底牌，请选 8 张埋入底牌（避免埋分牌/主牌）');
   toast('你拿到 8 张底牌：选 8 张埋回去（别埋分牌和主牌）','info',4000);
@@ -817,7 +888,9 @@ function takeTurn(){
 }
 function updateControls(){ const my=phase==='play'&&trickOrder[turnPos]===0&&!gameOver;
   const bp=document.getElementById('bPlay'), bh=document.getElementById('bHint');
-  if(bp) bp.disabled=!my; if(bh) bh.disabled=!my; }
+  if(bp) { bp.disabled=!my; bp.textContent='出牌'; }
+  if(bh) bh.disabled=!my;
+}
 function commit(seat,cards){
   const p=players[seat]; const ids=new Set(cards.map(c=>c.id));
   if(turnPos>0 && trick[0] && trick[0].combo && trick[0].combo.group!=='T'){
@@ -1257,7 +1330,11 @@ function endDeal(){
 }
 
 /* ===== 通用 UI ===== */
-let logs=[]; function log(t){ logs.unshift(t); logs=logs.slice(0,9); const el=document.getElementById('log'); if(el) el.innerHTML=logs.join('<br>'); }
+let logs=[]; function log(t){
+  logs.unshift(t); logs=logs.slice(0,9);
+  const el=document.getElementById('eventLine'); if(el) el.textContent=t;
+  const legacy=document.getElementById('log'); if(legacy) legacy.innerHTML=logs.join('<br>');
+}
 /* 牌桌上的即时反馈。原先 flash() 只写 log(), 而 log 面板在竖屏改版里被移除了 ——
    "必须跟 2 张红桃"、"请正好选择 8 张"、"甩牌失败强制出最小" 这些关键提示全部静默消失,
    玩家只听到一声 warn, 完全不知道哪里不合法。 */
@@ -1268,7 +1345,13 @@ function toast(t,kind,ms){
   if(toastTimer) clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>{ el.className='cg-toast '+(kind||''); }, ms||2000);
 }
-function flash(t){ log('⚠ '+t); toast(t,'warn',2800); Sound.play('warn'); }
+function flash(t){
+  log('⚠ '+t);
+  toast(t,'warn',2800);
+  const coach=document.getElementById('coachLine');
+  if(coach){ coach.textContent=t; coach.classList.add('warn'); }
+  Sound.play('warn');
+}
 function showOverlay(title,body,cb,btn){ document.getElementById('ovTitle').textContent=title;
   document.getElementById('ovBody').innerHTML=body; const o=document.getElementById('overlay'); o.style.display='flex';
   const b=document.getElementById('ovBtn'); b.textContent=btn||'继续'; b.onclick=()=>{ o.style.display='none'; cb(); };

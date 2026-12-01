@@ -21,9 +21,9 @@
 <div id="board">
   <header class="cg-header">
     <a class="cg-icon-btn" href="index.html" aria-label="返回">‹</a>
-    <span class="cg-icon-btn" id="theme-toggle" role="button" aria-label="主题"></span>
-    <span class="cg-icon-btn" id="orient-toggle" role="button" aria-label="横竖屏">⟳</span>
-    <span class="cg-icon-btn" id="sound-toggle" role="button" aria-label="声音"></span>
+    <button class="cg-icon-btn" id="theme-toggle" type="button" aria-label="切换主题"></button>
+    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
     <h1 class="cg-title">掼蛋</h1>
     <div class="cg-stats">
       <div class="cg-stat"><span class="cg-stat-lbl">你方</span><span class="cg-stat-val" id="lvlYou">2</span></div>
@@ -31,6 +31,8 @@
     </div>
   </header>
   <div class="cg-info" id="infoLine"></div>
+  <div class="cg-coach" id="coachLine" role="status" aria-live="polite"></div>
+  <div class="cg-event" id="eventLine" aria-live="polite"></div>
 
   <div class="cg-table">
     <div class="cg-center cg-center-watermark" id="center-hint">掼蛋</div>
@@ -90,6 +92,7 @@ const Sound = {
     const btn = document.getElementById('sound-toggle');
     if (btn) {
       btn.textContent = this.muted ? '🔇' : '🔊';
+      btn.setAttribute('aria-label', '切换声音，当前'+(this.muted?'已静音':'已开启'));
     }
   },
   dealSequence() {
@@ -559,6 +562,13 @@ function newGame(){
   teamLevels=[2,2]; currentLevel=2; aFails=[0,0]; gameOver=false; prevOrder=null;
   startDeal();
 }
+function showQuickStart(){
+  if(localStorage.getItem('guandan_quickstart_seen')==='true') return false;
+  showOverlay('第一次玩掼蛋？',
+    '你和对家是一队。点牌选中，再按「出牌」。<br>不确定时按「提示」；如果队友已经压住这一墩，通常按「不出」。',
+    ()=>{ localStorage.setItem('guandan_quickstart_seen','true'); step(); }, '知道了，开始');
+  return true;
+}
 function startDeal(){
   Sound.dealSequence();
   const deck=shuffle(makeDeck());
@@ -568,7 +578,10 @@ function startDeal(){
   lastPlay=null; passed.clear(); finishedOrder=[]; selected.clear();
   returnMode=null; pendingReturns=[]; retIndex=0; tributeMsgs=[];
   log('新一局开始，级牌 '+valueName(currentLevel));
-  if(!prevOrder){ currentPlayer=Math.floor(Math.random()*4); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll(); step(); }   // 首局无进贡, 随机先出
+  if(!prevOrder){
+    currentPlayer=Math.floor(Math.random()*4); log('首局由 '+NAMES[currentPlayer]+' 先出'); renderAll();
+    if(!showQuickStart()) step();
+  }   // 首局无进贡, 随机先出
   else runTribute();
 }
 
@@ -873,7 +886,8 @@ function toggleCard(id){
 
 /* ============================ 渲染 ============================ */
 function cardEl(c,cls){
-  const d=document.createElement('div');
+  const d=document.createElement('button'); d.type='button'; d.setAttribute('aria-label', cardName(c));
+  if(cls){ d.tabIndex=-1; d.setAttribute('aria-hidden','true'); }
   d.className='card '+(cls||'')+((c.joker||RED.has(c.suit))?' red':'')+(isWild(c,currentLevel)?' wild':'');
   if(c.joker){ d.innerHTML=`<div class="r">${c.joker==='B'?'大':'小'}</div><div class="s">王</div>`; }
   else d.innerHTML=`<div class="r">${rankText(c)}</div><div class="s">${SUIT_SYM[c.suit]}</div>`;
@@ -896,11 +910,22 @@ function renderHand(){
   // 还贡时把还不出去的牌(王/百搭/大于10)压暗, 省得玩家靠试错找合法牌
   const legal=returnMode ? new Set(returnCandidates(players[0].hand).map(c=>c.id)) : null;
   players[0].hand.forEach(c=>{
-    const el=cardEl(c); if(selected.has(c.id)) el.classList.add('sel');
+    const el=cardEl(c); const isSelected=selected.has(c.id);
+    if(isSelected) el.classList.add('sel');
     if(legal && !legal.has(c.id)) el.classList.add('dim');
+    el.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
     el.onclick=()=>toggleCard(c.id);
     h.appendChild(el);
   });
+}
+function openContextHelp(){
+  const title=returnMode?'还贡怎么选？':lastPlay?'这一墩怎么跟？':'掼蛋怎么开始？';
+  const body=returnMode
+    ? '选一张不大于 10 的普通牌，再按「还贡」。王、百搭和大于 10 的牌不能还贡。'
+    : lastPlay
+      ? `上家出了「${descText(lastPlay.desc)}」。选择同样的牌型并且更大，或者按「不出」。炸弹可以压普通牌型。`
+      : '你和对家是一队。点牌选中，再按「出牌」；第一局由系统随机决定谁先出。';
+  showOverlay(title, body+'<br><br><a href="help.html#guandan" target="_blank" rel="noopener">查看完整规则</a>', ()=>{}, '返回牌局');
 }
 function renderAll(){
   [1,2,3].forEach(renderSeat);
@@ -921,6 +946,17 @@ function renderAll(){
       `级牌 ${valueName(currentLevel)}` + (lastPlay ? (' · 需压：'+descText(lastPlay.desc)) : ' · 自由出牌') + turn;
   }
   document.getElementById('center-hint').style.display = lastPlay ? 'none' : (gameOver ? 'none' : 'block');
+  renderGuidance();
+}
+function renderGuidance(){
+  const coach=document.getElementById('coachLine');
+  if(!coach) return;
+  coach.classList.remove('warn');
+  if(gameOver){ coach.textContent='本局结束，查看结果后可以开始下一局'; return; }
+  if(returnMode){ coach.textContent=`还贡：选一张不大于 10 的牌，再按「还贡」${selected.size ? `（已选 ${selected.size} 张）` : ''}`; return; }
+  if(currentPlayer!==0){ coach.textContent='等待电脑出牌…'; return; }
+  const chosen=selected.size ? `（已选 ${selected.size} 张）` : '';
+  coach.textContent=lastPlay ? `请选择能压过「${descText(lastPlay.desc)}」的牌，或按「不出」${chosen}` : `请选择一手牌出牌，或按「提示」${chosen}`;
 }
 function updateButtons(){
   const play=document.getElementById('btnPlay');
@@ -936,7 +972,11 @@ function updateButtons(){
   document.getElementById('btnHint').disabled=!my;
 }
 let logs=[];
-function log(t){ logs.unshift(t); logs=logs.slice(0,8); const el=document.getElementById('log'); if(el) el.innerHTML=logs.join('<br>'); }
+function log(t){
+  logs.unshift(t); logs=logs.slice(0,8);
+  const el=document.getElementById('eventLine'); if(el) el.textContent=t;
+  const legacy=document.getElementById('log'); if(legacy) legacy.innerHTML=logs.join('<br>');
+}
 let toastTimer=null;
 function toast(t,kind,ms){
   const el=document.getElementById('toast'); if(!el) return;
@@ -944,7 +984,13 @@ function toast(t,kind,ms){
   if(toastTimer) clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>{ el.className='cg-toast '+(kind||''); }, ms||2000);
 }
-function flash(t){ log('⚠ '+t); toast(t,'warn',2600); Sound.play('warn'); }
+function flash(t){
+  log('⚠ '+t);
+  toast(t,'warn',2600);
+  const coach=document.getElementById('coachLine');
+  if(coach){ coach.textContent=t; coach.classList.add('warn'); }
+  Sound.play('warn');
+}
 function showOverlay(title,body,cb,btn){
   document.getElementById('ovTitle').textContent=title;
   document.getElementById('ovBody').innerHTML=body;
@@ -963,13 +1009,21 @@ document.getElementById('btnSort').onclick=()=>{
   sortHand(players[0].hand); renderHand();
   toast(sortMode==='suit'?'理牌：按花色':'理牌：按大小','info',1400);
 };
-document.getElementById('btnHelp').onclick=()=>window.open('help.html','_blank');
+document.getElementById('btnHelp').onclick=openContextHelp;
 document.getElementById('sound-toggle').onclick=()=>Sound.toggleMute();
 Sound.updateToggleButton();
-function syncThemeIcon(){ document.getElementById('theme-toggle').textContent = Theme.get()==='A' ? '毡' : '墨'; }
+function syncThemeIcon(){
+  const btn=document.getElementById('theme-toggle');
+  btn.textContent = Theme.get()==='A' ? '毡' : '墨';
+  btn.setAttribute('aria-label', '切换主题，当前为'+(Theme.get()==='A'?'毡影':'墨玉'));
+}
 document.getElementById('theme-toggle').onclick=()=>{ Theme.toggle(); syncThemeIcon(); };
 syncThemeIcon();
-function syncOrientIcon(){ document.getElementById('orient-toggle').classList.toggle('active', Orient.pref()!=='auto'); }
+function syncOrientIcon(){
+  const btn=document.getElementById('orient-toggle');
+  btn.classList.toggle('active', Orient.pref()!=='auto');
+  btn.setAttribute('aria-label', '切换横竖屏，当前为'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏'));
+}
 document.getElementById('orient-toggle').onclick=()=>{ Orient.cycle(); syncOrientIcon(); };
 syncOrientIcon();
 newGame();

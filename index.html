@@ -17,8 +17,8 @@
       <button class="segBtn" data-dir="A">毡影</button>
       <button class="segBtn" data-dir="B">墨玉</button>
     </div>
-    <span class="cg-icon-btn" id="orient-toggle" role="button" aria-label="横竖屏">⟳</span>
-    <span class="cg-icon-btn" id="sound-toggle" role="button" aria-label="声音"></span>
+    <button class="cg-icon-btn" id="orient-toggle" type="button" aria-label="切换横竖屏">⟳</button>
+    <button class="cg-icon-btn" id="sound-toggle" type="button" aria-label="切换声音"></button>
   </div>
   <div class="cg-titleblock">
     <div class="cg-kicker" id="kicker"></div>
@@ -31,6 +31,7 @@
       <span class="idx">01</span>
       <h2>掼蛋</h2>
       <div class="tag">江淮流行 · 先出完牌</div>
+      <div class="game-fit">适合：喜欢组合牌和队友配合</div>
       <p>2 副牌，4 人 2 队，比谁先出完牌。含级牌、红桃百搭、炸弹、进贡还贡，先打过 A 获胜。</p>
       <span class="cta">进入牌局 ›</span>
     </a>
@@ -39,16 +40,21 @@
       <span class="idx">02</span>
       <h2>升级 · 拖拉机</h2>
       <div class="tag">经典 80 分 · 抓分上台</div>
+      <div class="game-fit">适合：喜欢算分和判断牌力</div>
       <p>2 副牌，4 人 2 队，叫主埋底，连对拖拉机。闲家抢够 80 分上台，先升过 A 获胜。</p>
       <span class="cta">开始 →</span>
     </a>
   </div>
-  <div class="cg-foot">📖 不会玩？查看 <a href="help.html">规则与实例</a></div>
+  <div class="cg-foot">第一次玩？先看 <a href="help.html#guandan">掼蛋规则</a> 或 <a href="help.html#shengji">升级规则</a></div>
 </div>
 <script>
   var MUTE_KEY = 'game_sound_muted';
   function isMuted(){ return localStorage.getItem(MUTE_KEY) === 'true'; }
-  function syncMuteUI(){ document.getElementById('sound-toggle').textContent = isMuted() ? '🔇' : '🔊'; }
+  function syncMuteUI(){
+    var btn = document.getElementById('sound-toggle');
+    btn.textContent = isMuted() ? '🔇' : '🔊';
+    btn.setAttribute('aria-label', '切换声音，当前'+(isMuted()?'已静音':'已开启'));
+  }
   document.getElementById('sound-toggle').onclick = function(){
     localStorage.setItem(MUTE_KEY, (!isMuted()));
     syncMuteUI();
@@ -68,7 +74,11 @@
   });
   syncThemeUI();
 
-  function syncOrientIcon(){ document.getElementById('orient-toggle').classList.toggle('active', Orient.pref()!=='auto'); }
+  function syncOrientIcon(){
+    var btn = document.getElementById('orient-toggle');
+    btn.classList.toggle('active', Orient.pref()!=='auto');
+    btn.setAttribute('aria-label', '切换横竖屏，当前为'+(Orient.pref()==='auto'?'自动':Orient.pref()==='landscape'?'横屏':'竖屏'));
+  }
   document.getElementById('orient-toggle').onclick = function(){ Orient.cycle(); syncOrientIcon(); };
   syncOrientIcon();
 </script>
